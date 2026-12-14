@@ -55,8 +55,16 @@ jobs:
         if [ ! -f "tools/go/$GO_FILE" ];then
           curl -L $GO_URL -o "tools/go/$GO_FILE"
         fi
-        # 跳过openssl html文档安装，规避软链接批量创建失败
-        sed -i '/install_html/d' package/openssl/Makefile
+        # 跳过openssl html文档安装，规避软链接批量创建失败。
+        # 注意：本仓库的 openssl 位于 libs/libssl/openssl-1.1.1/，不存在
+        # package/openssl/ 目录。原脚本这行 sed 会因找不到文件返回退出码 2，
+        # 在 bash -e 下直接终止整个 job。此处加存在性判断，找不到就跳过。
+        if [ -f package/openssl/Makefile ]; then
+          sed -i '/install_html/d' package/openssl/Makefile
+          echo "patched package/openssl/Makefile (install_html removed)"
+        else
+          echo "skip: package/openssl/Makefile not present in this source tree"
+        fi
         # ========================================================
         for m in $TNAME;
         do
