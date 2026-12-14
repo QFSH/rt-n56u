@@ -31,7 +31,7 @@ jobs:
       run: |
         sudo apt-get update
         sudo apt-get -y install unzip libtool-bin curl cmake gperf gawk flex bison nano xxd fakeroot \
-        cpio git python3-docutils gettext automake autopoint texinfo build-essential help2man \
+        cpio git python3-docutils gettext automake autoconf autopoint texinfo build-essential help2man \
         pkg-config zlib1g-dev libgmp3-dev libmpc-dev libmpfr-dev libncurses5-dev libltdl-dev wget libdbus-1-dev
 
     - name: Clone source code
@@ -121,8 +121,68 @@ jobs:
         ####################################################################################
         sed -i "s/^CONFIG_TOOLCHAIN_DIR=.*$/CONFIG_TOOLCHAIN_DIR=${CONFIG_TOOLCHAIN_DIR}/g" .config
         sudo ./clear_tree_simple
+        # ========== 预置 htop 源码，绕过已关停的 bintray.com ==========
+        # trunk/user/htop/Makefile 的 SRC_URL 指向 bintray.com，该域名 2021 年
+        # 被 JFrog 关停（301 -> jfrog.com -> 403），wget 直接 Error 8。
+        # GitHub / macports 上的 3.0.2 归档可下载，但只有 autogen.sh 没有
+        # configure，而 Makefile 直接调 ./configure，故需先 autoreconf 生成。
+        # 预置后 Makefile 的 download_test / extract_test 会因文件已存在而跳过。
+        HTOP_SRC="htop-3.0.2"
+        HTOP_TAR="$HTOP_SRC.tar.gz"
+        mkdir -p user/htop
+        cd user/htop
+        if [ ! -f "$HTOP_TAR" ]; then
+          for HTOP_URL in \
+            "https://github.com/htop-dev/htop/archive/refs/tags/3.0.2.tar.gz" \
+            "https://distfiles.macports.org/htop/htop-3.0.2.tar.gz" ; do
+            echo "downloading htop from $HTOP_URL"
+            if curl -fL --retry 3 --max-time 180 -o "$HTOP_TAR.tmp" "$HTOP_URL"; then
+              mv -f "$HTOP_TAR.tmp" "$HTOP_TAR"
+              break
+            fi
+            rm -f "$HTOP_TAR.tmp"
+          done
+        fi
+        if [ ! -f "$HTOP_TAR" ]; then
+          echo "FATAL: htop 源码下载失败，所有镜像均不可用"
+          exit 1
+        fi
+        if [ ! -d "$HTOP_SRC" ]; then
+          tar zxf "$HTOP_TAR"
+          # GitHub 归档解压目录名即 htop-3.0.2；macports 归档为 htop-dev-htop-<sha>
+          if [ ! -d "$HTOP_SRC" ]; then
+            EXTRACTED=$(tar tzf "$HTOP_TAR" | head -1 | cut -d/ -f1)
+            mv -f "$EXTRACTED" "$HTOP_SRC"
+          fi
+        fi
+        cd "$HTOP_SRC"
+        if [ ! -f configure ]; then
+          mkdir -p m4
+          autoreconf --install --force
+        fi
+        if [ ! -f configure ]; then
+          echo "FATAL: autoreconf 未生成 configure"
+          exit 1
+        fi
+        chmod +x configure
+        echo "htop 预置完成: $(ls -l configure | awk '{print $5}') bytes"
+        cd ../..
+        # ============================================================
         # 输出全部日志保存到build.log，开启bash -x调试
+        set +e
         sudo bash -x ./build_firmware_modify $m 0 > build.log 2>&1
+        BUILD_RC=$?
+        set -e
+        echo "===== build_firmware_modify exit code: $BUILD_RC ====="
+        if [ $BUILD_RC -ne 0 ]; then
+          echo "===== build.log 末尾 120 行（错误详情）====="
+          tail -n 120 build.log || true
+          echo "===== 常见错误行筛选 ====="
+          grep -nE "Error [0-9]+|error:|No such file|cannot find|undefined reference|fatal error|command not found" build.log | tail -n 40 || true
+          echo "===== 构建产物 ====="
+          ls -lh images/ 2>/dev/null || echo "images/ 目录不存在或为空"
+          exit $BUILD_RC
+        fi
         sudo mv -f images/*.trx /opt/images/
         done
         df -h
