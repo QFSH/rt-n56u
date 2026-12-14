@@ -129,8 +129,9 @@ jobs:
         # 预置后 Makefile 的 download_test / extract_test 会因文件已存在而跳过。
         HTOP_SRC="htop-3.0.2"
         HTOP_TAR="$HTOP_SRC.tar.gz"
-        mkdir -p user/htop
-        cd user/htop
+        HTOP_ROOT="$cwd/trunk/user/htop"
+        mkdir -p "$HTOP_ROOT"
+        cd "$HTOP_ROOT"
         if [ ! -f "$HTOP_TAR" ]; then
           for HTOP_URL in \
             "https://github.com/htop-dev/htop/archive/refs/tags/3.0.2.tar.gz" \
@@ -155,7 +156,7 @@ jobs:
             mv -f "$EXTRACTED" "$HTOP_SRC"
           fi
         fi
-        cd "$HTOP_SRC"
+        cd "$HTOP_ROOT/$HTOP_SRC"
         if [ ! -f configure ]; then
           mkdir -p m4
           autoreconf --install --force
@@ -166,7 +167,15 @@ jobs:
         fi
         chmod +x configure
         echo "htop 预置完成: $(ls -l configure | awk '{print $5}') bytes"
-        cd ../..
+        # 必须回到 trunk：后续 ./build_firmware_modify 是相对路径。
+        # 用绝对路径而非 cd ../..，避免层数算错导致 exit 127。
+        cd "$cwd/trunk"
+        pwd
+        if [ ! -f ./build_firmware_modify ]; then
+          echo "FATAL: 当前目录不是 trunk，找不到 build_firmware_modify"
+          ls -la
+          exit 1
+        fi
         # ============================================================
         # 输出全部日志保存到build.log，开启bash -x调试
         set +e
