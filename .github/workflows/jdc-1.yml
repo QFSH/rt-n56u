@@ -1,13 +1,20 @@
 name: jdc-1.yml
 on:
   workflow_dispatch:
+
 jobs:
   build:
-    runs-on: ubuntu-20.04
-    timeout-minutes: 120
+    # ubuntu-20.04 已于 2025-04-15 被 GitHub 彻底移除，任务会永久卡在
+    # "Waiting for a runner to pick up this job"。ubuntu-22.04 (GCC 11) 对
+    # Padavan 老源码兼容性最好，且仍可用至 2027-04-17。
+    runs-on: ubuntu-22.04
+    # 插件全开（V2RAY/TROJAN/CADDY/ZEROTIER 等 Go 项目）耗时远超 120 分钟，
+    # 单个 job 上限为 360。
+    timeout-minutes: 360
     steps:
     - name: Checkout
-      uses: actions/checkout@master
+      # @master 分支停更于 2020-07-12（node12 时代），改用 v4
+      uses: actions/checkout@v4
 
     - name: Free disk space
       run: |
@@ -112,20 +119,25 @@ jobs:
         done
         df -h
 
-    - name: Upload build log on failure
-      if: failure()
+    - name: Upload build log
+      # 必须是 always()：超时被取消（cancelled）不会触发 failure()，
+      # 原来用 failure() 时超时情况下拿不到任何日志。
+      if: always()
       uses: actions/upload-artifact@v4
       with:
         name: build-log
         path: trunk/build.log
+        if-no-files-found: warn
 
-    - name: Disk usage on failure
-      if: failure()
+    - name: Disk usage
+      if: always()
       run: |
         echo "===== Disk ====="
         df -h
         echo "===== Build dir size ====="
         du -sh trunk 2>/dev/null || true
+        echo "===== Firmware ====="
+        ls -lh /opt/images/ 2>/dev/null || echo "no firmware produced"
 
     - name: Upload binaries to release
       if: success()
